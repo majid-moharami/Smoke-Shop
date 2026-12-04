@@ -1,125 +1,138 @@
-import { useMemo, useState } from 'react';
-import { Box, Plus, Star } from 'lucide-react';
-import { ColorFinish, Product } from '../types/shop';
-import { renderProductSnapshot } from '../three/snapshotRenderer';
+import { useState, type MouseEvent } from 'react';
+import { motion } from 'framer-motion';
+import { Eye, Plus, Sparkles, Star } from 'lucide-react';
+import { Product, ProductVariant } from '../types/shop';
+import { formatToman, toPersianDigits } from '../data/shopData';
 
 interface ProductCardProps {
   product: Product;
-  onInspect3D: (product: Product, finish: ColorFinish) => void;
-  onAddToCart: (product: Product, finish: ColorFinish) => void;
+  index: number;
+  onInspect: (product: Product, variant: ProductVariant) => void;
+  onAddToCart: (product: Product, variant: ProductVariant, x?: number, y?: number) => void;
 }
 
-export function ProductCard({ product, onInspect3D, onAddToCart }: ProductCardProps) {
-  const [selectedFinish, setSelectedFinish] = useState<ColorFinish>(product.finishes[0]);
+export function ProductCard({ product, index, onInspect, onAddToCart }: ProductCardProps) {
+  const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(product.variants[0]);
+  const [mousePos, setMousePos] = useState({ x: 50, y: 50 });
 
-  const previewUrl = useMemo(() => {
-    try {
-      return renderProductSnapshot(product.modelKind, selectedFinish);
-    } catch {
-      return '';
-    }
-  }, [product.modelKind, selectedFinish]);
+  const handleMouseMove = (e: MouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    setMousePos({ x, y });
+  };
 
   return (
-    <article className="product-card">
-      <div className="product-card-media">
-        <div className="product-card-topbar">
-          <span className="sku-tag">{product.sku}</span>
-          {product.badge && <span className="badge-pill">{product.badge}</span>}
+    <motion.article
+      className="product-card"
+      initial={{ opacity: 0, y: 28, scale: 0.97 }}
+      whileInView={{ opacity: 1, y: 0, scale: 1 }}
+      viewport={{ once: true, amount: 0.14 }}
+      transition={{ duration: 0.45, delay: Math.min(index * 0.06, 0.28), ease: [0.22, 1, 0.36, 1] }}
+      whileHover={{ y: -6 }}
+      onMouseMove={handleMouseMove}
+    >
+      <div
+        className="card-spotlight-overlay"
+        aria-hidden="true"
+        style={{
+          background: `radial-gradient(260px circle at ${mousePos.x}% ${mousePos.y}%, rgba(255, 255, 255, 0.09), transparent 70%)`,
+        }}
+      />
+
+      <div className="product-media-box" onClick={() => onInspect(product, selectedVariant)}>
+        <div className="product-top-badges">
+          <span className="code-pill">کد {product.code}</span>
+          {product.badge && (
+            <span className="hot-badge">
+              <Sparkles size={11} />
+              {product.badge}
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          className="product-stage-btn"
-          onClick={() => onInspect3D(product, selectedFinish)}
-          aria-label={`Inspect ${product.name} in 3D`}
-        >
-          {previewUrl ? (
-            <img
-              src={previewUrl}
-              alt={`${product.name} — ${selectedFinish.name}`}
-              className="product-render-img"
-              loading="lazy"
-            />
-          ) : (
-            <div className="product-render-fallback">{product.modelKind.toUpperCase()}</div>
-          )}
-          <span className="inspect-3d-chip">
-            <Box size={14} />
-            3D Inspect
-          </span>
-        </button>
+        <div className="product-ambient-aura" style={{ background: product.glowHex }} />
+
+        <motion.img
+          src={product.image}
+          alt={product.name}
+          className="product-photo"
+          loading="lazy"
+          whileHover={{ scale: 1.07, rotate: -1 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 20 }}
+        />
+
+        <span className="quick-eye-chip">
+          <Eye size={13} />
+          مشاهده سریع
+        </span>
       </div>
 
-      <div className="product-card-body">
-        <div className="product-meta-row">
-          <span className="brand-kicker">{product.brand}</span>
-          <span className="rating-chip">
+      <div className="product-info">
+        <div className="product-brand-row">
+          <span className="brand-pill">{product.brand}</span>
+          <span className="rating-text">
             <Star size={12} fill="currentColor" />
-            {product.rating.toFixed(1)} ({product.reviewCount})
+            {toPersianDigits(product.rating.toFixed(1))} ({toPersianDigits(product.reviews)})
           </span>
         </div>
 
-        <h3 className="product-title">{product.name}</h3>
-        <p className="product-subtitle">{product.subtitle}</p>
+        <h3 className="product-name" onClick={() => onInspect(product, selectedVariant)}>
+          {product.name}
+        </h3>
+        <p className="product-sub">{product.subtitle}</p>
 
-        <div className="spec-chip-row">
-          {product.specs.slice(0, 2).map((spec) => (
-            <span key={spec.label} className="spec-chip">
-              {spec.value}
+        <div className="mini-specs-row">
+          {product.specs.slice(0, 2).map((s) => (
+            <span key={s.label} className="mini-spec-chip">
+              {s.value}
             </span>
           ))}
         </div>
 
-        <div className="swatch-row">
-          <div className="swatch-dots" role="group" aria-label="Colorways">
-            {product.finishes.map((fin) => {
-              const active = fin.id === selectedFinish.id;
+        <div className="variant-row">
+          <div className="variant-dots">
+            {product.variants.map((v) => {
+              const active = v.id === selectedVariant.id;
               return (
                 <button
-                  key={fin.id}
+                  key={v.id}
                   type="button"
-                  className={`swatch-btn ${active ? 'is-active' : ''}`}
+                  className={`variant-dot-btn ${active ? 'is-active' : ''}`}
                   style={{
-                    background: `linear-gradient(135deg, ${fin.primaryHex} 55%, ${fin.accentHex} 100%)`,
+                    background: v.accentHex
+                      ? `linear-gradient(135deg, ${v.colorHex} 55%, ${v.accentHex} 100%)`
+                      : v.colorHex,
                   }}
-                  title={fin.name}
-                  aria-label={fin.name}
-                  onClick={() => setSelectedFinish(fin)}
+                  title={v.name}
+                  aria-label={v.name}
+                  onClick={() => setSelectedVariant(v)}
                 />
               );
             })}
           </div>
-          <span className="swatch-name">{selectedFinish.name}</span>
+          <span className="variant-label">{selectedVariant.name}</span>
         </div>
 
-        <div className="product-card-footer">
-          <div className="price-stack">
-            <span className="price-main">${product.price.toFixed(2)}</span>
-            {product.compareAtPrice && (
-              <span className="price-compare">${product.compareAtPrice.toFixed(2)}</span>
+        <div className="product-footer">
+          <div className="price-col">
+            <span className="price-now">{formatToman(product.price)}</span>
+            {product.oldPrice && (
+              <span className="price-old">{formatToman(product.oldPrice)}</span>
             )}
           </div>
 
-          <div className="card-actions">
-            <button
-              type="button"
-              className="btn-secondary-sm"
-              onClick={() => onInspect3D(product, selectedFinish)}
-            >
-              3D View
-            </button>
-            <button
-              type="button"
-              className="btn-primary-sm"
-              onClick={() => onAddToCart(product, selectedFinish)}
-            >
-              <Plus size={15} />
-              Add
-            </button>
-          </div>
+          <motion.button
+            type="button"
+            className="add-cart-btn"
+            whileTap={{ scale: 0.93 }}
+            onClick={(e) => onAddToCart(product, selectedVariant, e.clientX, e.clientY)}
+          >
+            <Plus size={15} />
+            افزودن
+          </motion.button>
         </div>
       </div>
-    </article>
+    </motion.article>
   );
 }

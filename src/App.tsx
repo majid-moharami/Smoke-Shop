@@ -1,545 +1,495 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { AnimatePresence, motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import {
-  ArrowUpRight,
-  Box,
   Check,
   Flame,
-  Layers,
   MapPin,
   Phone,
-  RotateCcw,
-  RotateCw,
   Search,
   ShieldCheck,
   ShoppingBag,
-  SlidersHorizontal,
+  Sparkles,
+  Truck,
   Wind,
 } from 'lucide-react';
 import {
+  BUYER_HELPERS,
   CATEGORIES,
-  HERO_SHOWCASE,
-  NICOTINE_FILTERS,
-  PAIRING_GUIDES,
   PRODUCTS,
+  formatToman,
+  toPersianDigits,
 } from './data/shopData';
-import {
-  CartItem,
-  CategoryId,
-  ColorFinish,
-  NicotineLevel,
-  Product,
-} from './types/shop';
-import { Scene3DCanvas, Scene3DHandle } from './components/Scene3DCanvas';
+import { CartItem, CategoryId, Product, ProductVariant } from './types/shop';
+import { SmokeBackdrop, SmokeBackdropHandle } from './components/SmokeBackdrop';
 import { ProductCard } from './components/ProductCard';
-import { Product3DModal } from './components/Product3DModal';
+import { ProductModal } from './components/ProductModal';
 import { CartDrawer } from './components/CartDrawer';
 import { AgeGateModal } from './components/AgeGateModal';
-import { renderProductSnapshot } from './three/snapshotRenderer';
 
-type SortOption = 'featured' | 'price-asc' | 'price-desc';
+type SortMode = 'popular' | 'cheap' | 'expensive';
+
+const HERO_IDS = ['xros-pro', 'aegis-l200', 'geekbar-pulse', 'zippo-winston'];
 
 export function App() {
   const [ageConfirmed, setAgeConfirmed] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem('ash_coil_age_ok') === '1';
+      return sessionStorage.getItem('smoke_club_age_ok') === '1';
     } catch {
       return false;
     }
   });
 
-  // Hero 3D Stage State
+  const smokeRef = useRef<SmokeBackdropHandle | null>(null);
+
+  // Hero auto-rotating showcase
+  const heroItems = useMemo(
+    () => HERO_IDS.map((id) => PRODUCTS.find((p) => p.id === id)!).filter(Boolean),
+    []
+  );
   const [heroIdx, setHeroIdx] = useState(0);
-  const currentHero = HERO_SHOWCASE[heroIdx];
-  const [heroFinish, setHeroFinish] = useState<ColorFinish>(HERO_SHOWCASE[0].finishes[0]);
-  const [heroAutoSpin, setHeroAutoSpin] = useState(true);
-  const [heroExploded, setHeroExploded] = useState(false);
-  const heroSceneRef = useRef<Scene3DHandle | null>(null);
+  const [heroPaused, setHeroPaused] = useState(false);
 
-  // Catalog Filters
-  const [activeCategory, setActiveCategory] = useState<CategoryId>('all');
-  const [activeNicotine, setActiveNicotine] = useState<NicotineLevel>('all');
+  useEffect(() => {
+    if (heroPaused) return;
+    const timer = window.setInterval(() => {
+      setHeroIdx((prev) => (prev + 1) % heroItems.length);
+    }, 5200);
+    return () => window.clearInterval(timer);
+  }, [heroPaused, heroItems.length]);
+
+  const activeHero = heroItems[heroIdx];
+
+  // Mouse-follow 3D tilt for hero product showcase
+  const tiltX = useMotionValue(0);
+  const tiltY = useMotionValue(0);
+  const smoothRotateX = useSpring(useTransform(tiltY, [-0.5, 0.5], [9, -9]), {
+    stiffness: 180,
+    damping: 20,
+  });
+  const smoothRotateY = useSpring(useTransform(tiltX, [-0.5, 0.5], [-10, 10]), {
+    stiffness: 180,
+    damping: 20,
+  });
+
+  const handleHeroPointerMove = (e: MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    tiltX.set((e.clientX - rect.left) / rect.width - 0.5);
+    tiltY.set((e.clientY - rect.top) / rect.height - 0.5);
+  };
+
+  const resetHeroTilt = () => {
+    tiltX.set(0);
+    tiltY.set(0);
+    setHeroPaused(false);
+  };
+
+  // Catalog state
+  const [activeCat, setActiveCat] = useState<CategoryId>('all');
+  const [sortBy, setSortBy] = useState<SortMode>('popular');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<SortOption>('featured');
 
-  // Pairing Guide
-  const [activeGuideId, setActiveGuideId] = useState<string>(PAIRING_GUIDES[0].id);
-
-  // Modal & Cart Drawer
+  // Modal, Cart & Toast
   const [modalTarget, setModalTarget] = useState<{
     product: Product;
-    finish: ColorFinish;
-    exploded?: boolean;
+    variant: ProductVariant;
   } | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!toastMsg) return;
-    const timer = window.setTimeout(() => setToastMsg(null), 2400);
-    return () => window.clearTimeout(timer);
-  }, [toastMsg]);
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
-  const handleConfirmAge = () => {
+  const confirmAge = () => {
     setAgeConfirmed(true);
     try {
-      sessionStorage.setItem('ash_coil_age_ok', '1');
+      sessionStorage.setItem('smoke_club_age_ok', '1');
     } catch {
-      // ignore storage errors
+      // ignore storage failure
     }
+    smokeRef.current?.burst(window.innerWidth * 0.5, window.innerHeight * 0.5);
   };
 
-  const selectHeroModel = (idx: number) => {
-    setHeroIdx(idx);
-    setHeroFinish(HERO_SHOWCASE[idx].finishes[0]);
-    setHeroExploded(false);
-  };
-
-  const addToCart = (product: Product, finish: ColorFinish) => {
+  const addToCart = (product: Product, variant: ProductVariant, x?: number, y?: number) => {
     setCart((prev) => {
       const existing = prev.find(
-        (item) => item.product.id === product.id && item.finish.id === finish.id
+        (i) => i.product.id === product.id && i.variant.id === variant.id
       );
       if (existing) {
-        return prev.map((item) =>
-          item.product.id === product.id && item.finish.id === finish.id
-            ? { ...item, quantity: item.quantity + 1 }
-            : item
+        return prev.map((i) =>
+          i.product.id === product.id && i.variant.id === variant.id
+            ? { ...i, quantity: i.quantity + 1 }
+            : i
         );
       }
-      return [...prev, { product, finish, quantity: 1 }];
+      return [...prev, { product, variant, quantity: 1 }];
     });
-    setToastMsg(`Added ${product.name} (${finish.name})`);
+    smokeRef.current?.burst(x, y);
+    setToast(`«${product.name}» به سبد خرید اضافه شد`);
   };
 
-  const updateCartQty = (productId: string, finishId: string, delta: number) => {
+  const updateCartQty = (productId: string, variantId: string, delta: number) => {
     setCart((prev) =>
       prev
-        .map((item) =>
-          item.product.id === productId && item.finish.id === finishId
-            ? { ...item, quantity: item.quantity + delta }
-            : item
+        .map((i) =>
+          i.product.id === productId && i.variant.id === variantId
+            ? { ...i, quantity: i.quantity + delta }
+            : i
         )
-        .filter((item) => item.quantity > 0)
+        .filter((i) => i.quantity > 0)
     );
   };
 
-  const removeFromCart = (productId: string, finishId: string) => {
+  const removeCartItem = (productId: string, variantId: string) => {
     setCart((prev) =>
-      prev.filter((item) => !(item.product.id === productId && item.finish.id === finishId))
+      prev.filter((i) => !(i.product.id === productId && i.variant.id === variantId))
     );
-  };
-
-  const handleAddHeroToCart = () => {
-    const match = PRODUCTS.find((p) => p.modelKind === currentHero.modelKind) ?? PRODUCTS[0];
-    addToCart(match, heroFinish);
   };
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     const list = PRODUCTS.filter((p) => {
-      if (activeCategory !== 'all' && p.category !== activeCategory) return false;
-      if (activeNicotine !== 'all' && p.nicotineLevel !== activeNicotine) return false;
+      if (activeCat !== 'all' && p.category !== activeCat) return false;
       if (!q) return true;
       return (
-        p.name.toLowerCase().includes(q) ||
-        p.brand.toLowerCase().includes(q) ||
-        p.subtitle.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q)
+        p.name.includes(q) ||
+        p.brand.includes(q) ||
+        p.subtitle.includes(q) ||
+        p.code.includes(q)
       );
     });
-
-    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price);
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price);
+    if (sortBy === 'cheap') return [...list].sort((a, b) => a.price - b.price);
+    if (sortBy === 'expensive') return [...list].sort((a, b) => b.price - a.price);
     return list;
-  }, [activeCategory, activeNicotine, searchQuery, sortBy]);
+  }, [activeCat, searchQuery, sortBy]);
 
-  // Pre-rendered 3D snapshots for the 3-column Hardware Anatomy Showcase
-  const anatomyShowcase = useMemo(() => {
-    const targets = [
-      PRODUCTS.find((p) => p.id === 'prod-red-king')!,
-      PRODUCTS.find((p) => p.id === 'prod-xros-pod')!,
-      PRODUCTS.find((p) => p.id === 'prod-centaurus-mod')!,
-    ];
-    return targets.map((product) => {
-      let imgUrl = '';
-      try {
-        imgUrl = renderProductSnapshot(product.modelKind, product.finishes[0]);
-      } catch {
-        imgUrl = '';
-      }
-      return { product, imgUrl };
-    });
-  }, []);
-
-  const activeGuide = PAIRING_GUIDES.find((g) => g.id === activeGuideId) ?? PAIRING_GUIDES[0];
-  const guideProducts = PRODUCTS.filter((p) => activeGuide.productIds.includes(p.id));
-  const totalBagCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const totalBagCount = cart.reduce((s, i) => s + i.quantity, 0);
 
   return (
-    <div className="site-shell">
-      {!ageConfirmed && <AgeGateModal onConfirm={handleConfirmAge} />}
+    <div className="app-wrapper">
+      {/* Live Interactive Canvas Smoke + Floating Embers */}
+      <SmokeBackdrop ref={smokeRef} />
 
-      {/* Top Compliance Ticker */}
-      <div className="compliance-bar">
-        <div className="container compliance-inner">
-          <span>21+ ADULT USE ONLY · WARNING: NICOTINE IS AN ADDICTIVE CHEMICAL</span>
-          <span className="compliance-right">
-            SAME-DAY DISPATCH BEFORE 4PM · FREE EXPRESS SHIPPING OVER $75
+      {/* Subtle Moving Ambient Aurora Blobs */}
+      <div className="ambient-orbs" aria-hidden="true">
+        <div className="orb orb-copper" />
+        <div className="orb orb-slate" />
+      </div>
+
+      {!ageConfirmed && <AgeGateModal onConfirm={confirmAge} />}
+
+      {/* Infinite Scrolling Guarantee Marquee */}
+      <div className="marquee-bar">
+        <div className="marquee-track">
+          <span>
+            ارسال اکسپرس ۱ ساعته تهران • ضمانت ۱۰۰٪ اصالت کالا و اسکرچ‌کد • قیمت رقابتی بازار و ترب •
+            مشاوره رایگان انتخاب پاد و سالت • فروش فقط به افراد بالای ۱۸ سال •
+          </span>
+          <span aria-hidden="true">
+            ارسال اکسپرس ۱ ساعته تهران • ضمانت ۱۰۰٪ اصالت کالا و اسکرچ‌کد • قیمت رقابتی بازار و ترب •
+            مشاوره رایگان انتخاب پاد و سالت • فروش فقط به افراد بالای ۱۸ سال •
           </span>
         </div>
       </div>
 
-      {/* Storefront Sticky Navigation */}
-      <header className="store-header">
-        <div className="container header-row">
-          <a href="#top" className="brand-mark">
-            <span className="brand-square">A&amp;C</span>
-            <div className="brand-copy">
-              <strong>ASH &amp; COIL</strong>
-              <span>TOBACCO · PODS · VAPOR</span>
+      {/* Minimal Glassmorphic Header */}
+      <header className="site-header">
+        <div className="container header-inner">
+          <a href="#top" className="logo-link">
+            <motion.span
+              className="logo-badge"
+              whileHover={{ rotate: 8, scale: 1.06 }}
+              transition={{ type: 'spring', stiffness: 300 }}
+            >
+              <Flame size={19} />
+            </motion.span>
+            <div className="logo-texts">
+              <strong>اسموک کلاب</strong>
+              <span>مرجع تخصصی ویپ، پاد و دخانیات</span>
             </div>
           </a>
 
-          <nav className="header-nav" aria-label="Primary">
-            <a href="#stage-3d">3D Studio</a>
-            <a href="#anatomy">Cloned Models</a>
-            <a href="#catalog">Shop Stock</a>
-            <a href="#pairing">Nic &amp; Coil Guide</a>
+          <nav className="nav-links" aria-label="منوی اصلی">
+            <a href="#top">ویترین ویژه</a>
+            <a href="#catalog">فروشگاه محصولات</a>
+            <a href="#guide">راهنمای انتخاب</a>
           </nav>
 
-          <div className="header-actions">
-            <label className="header-search">
+          <div className="header-right">
+            <label className="search-field">
               <Search size={15} />
               <input
                 type="search"
                 value={searchQuery}
-                placeholder="Search pods, mods, 84mm packs..."
+                placeholder="جستجوی پاد، ویپ، سالت، سیگار..."
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  if (e.target.value && activeCategory !== 'all') {
-                    setActiveCategory('all');
-                  }
+                  if (e.target.value && activeCat !== 'all') setActiveCat('all');
                 }}
               />
             </label>
 
-            <span className="age-verified-pill" title="21+ Verified Session">
-              <ShieldCheck size={14} />
-              21+
-            </span>
-
-            <button
+            <motion.button
               type="button"
-              className="bag-btn"
+              className="header-cart-btn"
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.95 }}
               onClick={() => setCartOpen(true)}
-              aria-label="Open order bag"
             >
-              <ShoppingBag size={16} />
-              <span>Bag</span>
-              {totalBagCount > 0 && <span className="bag-badge">{totalBagCount}</span>}
-            </button>
+              <ShoppingBag size={17} />
+              <span>سبد خرید</span>
+              {totalBagCount > 0 && (
+                <motion.span
+                  key={totalBagCount}
+                  className="cart-count-chip"
+                  initial={{ scale: 0.6 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 450, damping: 18 }}
+                >
+                  {toPersianDigits(totalBagCount)}
+                </motion.span>
+              )}
+            </motion.button>
           </div>
         </div>
       </header>
 
-      <main id="top">
-        {/* HERO 3D HARDWARE STAGE */}
-        <section id="stage-3d" className="hero-stage-section">
+      <main id="top" className="main-content">
+        {/* HERO SECTION */}
+        <section className="hero-section">
           <div className="container hero-grid">
-            <div className="hero-controls-col">
-              <div className="hero-model-tabs" role="tablist" aria-label="Featured 3D Hardware">
-                {HERO_SHOWCASE.map((item, idx) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === heroIdx}
-                    className={`hero-tab-btn ${idx === heroIdx ? 'is-active' : ''}`}
-                    onClick={() => selectHeroModel(idx)}
-                  >
-                    {item.tabLabel}
-                  </button>
-                ))}
-              </div>
+            <motion.div
+              className="hero-text-col"
+              initial={{ opacity: 0, y: 26 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <motion.div
+                className="hero-pill"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: 0.1 }}
+              >
+                <Sparkles size={14} />
+                تنوع کامل برندهای اصلی بازار ایران با اسکرچ‌کد معتبر
+              </motion.div>
 
-              <div className="hero-tag-row">
-                <span className="hero-kicker">{currentHero.tag}</span>
-                <span className="hero-spec-mono">{currentHero.specBadge}</span>
-              </div>
+              <h1 className="hero-heading">
+                دنیای واقعی
+                <span className="text-ember"> ویپ، پاد سیستم </span>
+                و دخانیات اصیل
+              </h1>
 
-              <h1 className="hero-title">{currentHero.title}</h1>
-              <p className="hero-subtitle">{currentHero.subtitle}</p>
+              <p className="hero-lead">
+                انتخاب مستقیم از پرفروش‌ترین دستگاه‌های ویپرسو، یوول، گیگ‌ویپ، ووپو، سالت‌های نستی و
+                اکسسوری‌های کلاسیک با قیمت روز بازار و ارسال فوری.
+              </p>
 
-              <div className="hero-finish-block">
-                <div className="hero-finish-label">
-                  VARIANT / FINISH: <strong>{heroFinish.name}</strong>
-                </div>
-                <div className="hero-finish-list">
-                  {currentHero.finishes.map((fin) => (
-                    <button
-                      key={fin.id}
-                      type="button"
-                      className={`hero-finish-chip ${fin.id === heroFinish.id ? 'is-active' : ''}`}
-                      onClick={() => setHeroFinish(fin)}
-                    >
-                      <span
-                        className="chip-dot"
-                        style={{
-                          background: `linear-gradient(135deg, ${fin.primaryHex} 55%, ${fin.accentHex} 100%)`,
-                        }}
-                      />
-                      {fin.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="hero-cta-row">
-                <button type="button" className="btn-copper" onClick={handleAddHeroToCart}>
-                  <ShoppingBag size={17} />
-                  Add to Bag — ${currentHero.price.toFixed(2)}
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn-outline-dark ${heroExploded ? 'is-active' : ''}`}
-                  onClick={() => setHeroExploded((v) => !v)}
+              <div className="hero-actions">
+                <motion.a
+                  href="#catalog"
+                  className="btn-ember-lg"
+                  whileHover={{ scale: 1.03, y: -2 }}
+                  whileTap={{ scale: 0.97 }}
                 >
-                  <Layers size={16} />
-                  {heroExploded ? 'Assemble Parts' : currentHero.explodeHint}
-                </button>
+                  <ShoppingBag size={18} />
+                  مشاهده محصولات فروشگاه
+                </motion.a>
 
-                <button
+                <motion.button
                   type="button"
-                  className="btn-outline-dark"
-                  onClick={() => heroSceneRef.current?.pulseVapor()}
+                  className="btn-smoke-ghost"
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.95 }}
+                  onClick={(e) => smokeRef.current?.burst(e.clientX, e.clientY)}
                 >
-                  {currentHero.modelKind === 'cigarette' ? (
-                    <Flame size={16} />
-                  ) : (
-                    <Wind size={16} />
-                  )}
-                  {currentHero.puffLabel}
-                </button>
+                  <Wind size={18} />
+                  افکت دود در فضا
+                </motion.button>
               </div>
 
-              <div className="hero-metrics-grid">
-                {currentHero.highlights.map((h) => (
-                  <div key={h.label} className="hero-metric-cell">
-                    <span>{h.label}</span>
-                    <strong>{h.value}</strong>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="hero-viewport-col">
-              <div className="viewport-frame">
-                <div className="viewport-hud-top">
-                  <span className="viewport-live-tag">
-                    <span className="live-dot" />
-                    REAL-TIME WEBGL STUDIO
-                  </span>
-                  <div className="viewport-hud-btns">
-                    <button
-                      type="button"
-                      className={`hud-btn ${heroAutoSpin ? 'is-active' : ''}`}
-                      onClick={() => setHeroAutoSpin((v) => !v)}
-                    >
-                      <RotateCw size={13} />
-                      Auto-Orbit
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-btn"
-                      onClick={() => heroSceneRef.current?.resetCamera()}
-                    >
-                      <RotateCcw size={13} />
-                      Reset
-                    </button>
-                  </div>
+              <div className="hero-trust-row">
+                <div className="trust-chip">
+                  <ShieldCheck size={16} />
+                  <span>ضمانت ۱۰۰٪ اصالت</span>
                 </div>
+                <div className="trust-chip">
+                  <Truck size={16} />
+                  <span>ارسال سریع تهران و شهرستان</span>
+                </div>
+              </div>
+            </motion.div>
 
-                <Scene3DCanvas
-                  ref={heroSceneRef}
-                  modelKind={currentHero.modelKind}
-                  finish={heroFinish}
-                  autoSpin={heroAutoSpin}
-                  exploded={heroExploded}
-                  cameraDistance={5.2}
-                  className="hero-3d-canvas"
+            {/* Interactive Floating Spotlight Card */}
+            <div
+              className="hero-spotlight-col"
+              onMouseEnter={() => setHeroPaused(true)}
+              onMouseMove={handleHeroPointerMove}
+              onMouseLeave={resetHeroTilt}
+            >
+              <motion.div
+                className="spotlight-card"
+                style={{
+                  rotateX: smoothRotateX,
+                  rotateY: smoothRotateY,
+                  transformPerspective: 1000,
+                }}
+              >
+                <div
+                  className="spotlight-glow"
+                  style={{ background: activeHero.glowHex }}
+                  aria-hidden="true"
                 />
 
-                <div className="viewport-hud-bottom">
-                  <span>Drag 360° · Scroll to Zoom</span>
-                  <span>
-                    {currentHero.modelKind === 'cigarette'
-                      ? 'Cork Filter · Laid Paper · Hinged Foil Pack'
-                      : currentHero.modelKind === 'pod'
-                      ? 'Detachable PCTG Pod · Gold Pogo Pins · Airflow Slider'
-                      : 'Knurled AFC · Pyrex Mesh Tank · 510 Plate · OLED'}
-                  </span>
+                <div className="spotlight-topbar">
+                  <span className="spotlight-brand">{activeHero.brand}</span>
+                  <span className="spotlight-badge">{activeHero.badge ?? 'پیشنهاد ویژه'}</span>
                 </div>
-              </div>
-            </div>
-          </div>
-        </section>
 
-        {/* 3-COLUMN CLONED REAL HARDWARE ANATOMY */}
-        <section id="anatomy" className="anatomy-section">
-          <div className="container">
-            <div className="section-header-row">
-              <div>
-                <span className="section-eyebrow">CLONED REAL-WORLD HARDWARE</span>
-                <h2 className="section-heading">Inspect Every Part Before You Buy</h2>
-              </div>
-              <p className="section-lead">
-                True-proportion 3D clones of our flagship cigarette pack, anodized pod stick, and
-                dual-cell sub-ohm kit. Open any model in Explode View to verify coils, pins, and seals.
-              </p>
-            </div>
+                <div className="spotlight-stage">
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={activeHero.id}
+                      className="spotlight-img-wrap"
+                      initial={{ opacity: 0, scale: 0.9, y: 18 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.92, y: -16 }}
+                      transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <motion.img
+                        src={activeHero.image}
+                        alt={activeHero.name}
+                        className="spotlight-img"
+                        animate={{ y: [0, -10, 0] }}
+                        transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
+                      />
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
 
-            <div className="anatomy-grid">
-              {anatomyShowcase.map(({ product, imgUrl }) => (
-                <div key={product.id} className="anatomy-card">
-                  <div className="anatomy-media">
-                    <span className="anatomy-sku">{product.sku}</span>
-                    {imgUrl && (
-                      <img src={imgUrl} alt={product.name} className="anatomy-img" />
-                    )}
-                  </div>
-                  <div className="anatomy-body">
-                    <span className="brand-kicker">{product.brand}</span>
-                    <h3>{product.name}</h3>
-                    <ul className="anatomy-callouts">
-                      {product.callouts.map((c) => (
-                        <li key={c.part}>
-                          <div className="callout-title-row">
-                            <strong>{c.part}</strong>
-                            <span>{c.spec}</span>
-                          </div>
-                          <p>{c.note}</p>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="anatomy-footer">
-                      <button
-                        type="button"
-                        className="btn-dark-sm"
-                        onClick={() =>
-                          setModalTarget({
-                            product,
-                            finish: product.finishes[0],
-                            exploded: true,
-                          })
-                        }
-                      >
-                        <Layers size={14} />
-                        Launch 3D Explode View
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link-sm"
-                        onClick={() => addToCart(product, product.finishes[0])}
-                      >
-                        Add ${product.price.toFixed(2)}
-                        <ArrowUpRight size={14} />
-                      </button>
+                <AnimatePresence mode="wait">
+                  <motion.div
+                    key={activeHero.id}
+                    className="spotlight-footer"
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    <div>
+                      <h2 className="spotlight-title">{activeHero.name}</h2>
+                      <span className="spotlight-price">{formatToman(activeHero.price)}</span>
                     </div>
-                  </div>
+
+                    <motion.button
+                      type="button"
+                      className="spotlight-cta"
+                      whileTap={{ scale: 0.95 }}
+                      onClick={() =>
+                        setModalTarget({ product: activeHero, variant: activeHero.variants[0] })
+                      }
+                    >
+                      بررسی و خرید
+                    </motion.button>
+                  </motion.div>
+                </AnimatePresence>
+
+                <div className="spotlight-dots" role="tablist" aria-label="محصولات ویترین">
+                  {heroItems.map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === heroIdx}
+                      className={`spot-dot ${idx === heroIdx ? 'is-active' : ''}`}
+                      onClick={() => setHeroIdx(idx)}
+                      aria-label={item.name}
+                    />
+                  ))}
                 </div>
-              ))}
+              </motion.div>
             </div>
           </div>
         </section>
 
-        {/* FULL SMOKE SHOP RETAIL CATALOG */}
+        {/* SIMPLE & ANIMATED PRODUCT CATALOG */}
         <section id="catalog" className="catalog-section">
           <div className="container">
-            <div className="catalog-top">
+            <motion.div
+              className="catalog-header"
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.3 }}
+              transition={{ duration: 0.45 }}
+            >
               <div>
-                <span className="section-eyebrow">STOREFRONT INVENTORY</span>
-                <h2 className="section-heading">Shop Cigarettes, Pods, Mods &amp; Liquids</h2>
+                <span className="section-kicker">موجودی به‌روز فروشگاه</span>
+                <h2 className="section-title">محصولات پرفروش بازار ایران</h2>
               </div>
-              <span className="catalog-count">
-                Showing <strong>{filteredProducts.length}</strong> of {PRODUCTS.length} items
-              </span>
-            </div>
 
-            <div className="filter-toolbar">
-              <div className="category-tabs" role="tablist" aria-label="Product categories">
-                {CATEGORIES.map((cat) => (
+              <select
+                className="sort-dropdown"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as SortMode)}
+                aria-label="مرتب‌سازی"
+              >
+                <option value="popular">مرتب‌سازی: پرفروش‌ترین</option>
+                <option value="cheap">ارزان‌ترین به گران‌ترین</option>
+                <option value="expensive">گران‌ترین به ارزان‌ترین</option>
+              </select>
+            </motion.div>
+
+            {/* Animated layoutId Category Tabs */}
+            <div className="category-bar" role="tablist" aria-label="دسته‌بندی محصولات">
+              {CATEGORIES.map((cat) => {
+                const active = activeCat === cat.id;
+                return (
                   <button
                     key={cat.id}
                     type="button"
                     role="tab"
-                    aria-selected={activeCategory === cat.id}
-                    className={`cat-tab-btn ${activeCategory === cat.id ? 'is-active' : ''}`}
-                    onClick={() => setActiveCategory(cat.id)}
+                    aria-selected={active}
+                    className={`cat-pill ${active ? 'is-active' : ''}`}
+                    onClick={() => setActiveCat(cat.id)}
                   >
-                    {cat.label}
+                    {active && (
+                      <motion.span
+                        layoutId="active-cat-pill"
+                        className="cat-pill-bg"
+                        transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+                      />
+                    )}
+                    <span className="cat-pill-text">{cat.label}</span>
                   </button>
-                ))}
-              </div>
-
-              <div className="secondary-filters">
-                <div className="nic-pills">
-                  <span className="filter-icon-label">
-                    <SlidersHorizontal size={14} />
-                    Strength:
-                  </span>
-                  {NICOTINE_FILTERS.map((nf) => (
-                    <button
-                      key={nf.id}
-                      type="button"
-                      className={`nic-pill ${activeNicotine === nf.id ? 'is-active' : ''}`}
-                      onClick={() => setActiveNicotine(nf.id)}
-                    >
-                      {nf.label}
-                    </button>
-                  ))}
-                </div>
-
-                <select
-                  className="sort-select"
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortOption)}
-                  aria-label="Sort products"
-                >
-                  <option value="featured">Sort: Featured</option>
-                  <option value="price-asc">Price: Low to High</option>
-                  <option value="price-desc">Price: High to Low</option>
-                </select>
-              </div>
+                );
+              })}
             </div>
 
             {filteredProducts.length === 0 ? (
-              <div className="empty-catalog">
-                <Box size={32} />
-                <h3>No matching stock found</h3>
-                <p>Clear your strength filter or search query to view all hardware and packs.</p>
+              <div className="empty-state">
+                <p>محصولی با این عبارت پیدا نشد.</p>
                 <button
                   type="button"
-                  className="btn-dark-sm"
+                  className="btn-smoke-ghost"
                   onClick={() => {
-                    setActiveCategory('all');
-                    setActiveNicotine('all');
+                    setActiveCat('all');
                     setSearchQuery('');
                   }}
                 >
-                  Reset Filters
+                  نمایش همه محصولات
                 </button>
               </div>
             ) : (
-              <div className="catalog-grid">
-                {filteredProducts.map((product) => (
+              <div className="products-grid">
+                {filteredProducts.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
-                    onInspect3D={(prod, finish) =>
-                      setModalTarget({ product: prod, finish, exploded: false })
-                    }
+                    index={index}
+                    onInspect={(p, v) => setModalTarget({ product: p, variant: v })}
                     onAddToCart={addToCart}
                   />
                 ))}
@@ -548,174 +498,110 @@ export function App() {
           </div>
         </section>
 
-        {/* PRACTICAL COIL, WATTAGE & NICOTINE PAIRING GUIDE */}
-        <section id="pairing" className="pairing-section">
-          <div className="container pairing-grid">
-            <div className="pairing-left">
-              <span className="section-eyebrow-dark">COUNTERTOP BUYER GUIDE</span>
-              <h2>Match Your Draw, Resistance &amp; Nicotine Strength</h2>
-              <p className="pairing-intro">
-                Not sure whether you need a 0.8Ω nic-salt pod or a 0.15Ω sub-ohm tank? Select how
-                you smoke or vape to see the exact hardware pairing.
-              </p>
+        {/* SIMPLE 3-CARD BUYER GUIDE */}
+        <section id="guide" className="guide-section">
+          <div className="container">
+            <motion.div
+              className="guide-header"
+              initial={{ opacity: 0, y: 20 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.3 }}
+              transition={{ duration: 0.45 }}
+            >
+              <span className="section-kicker">انتخاب سریع و هوشمند</span>
+              <h2 className="section-title">کدام دستگاه مناسب شماست؟</h2>
+            </motion.div>
 
-              <div className="guide-selector-list">
-                {PAIRING_GUIDES.map((g) => (
-                  <button
-                    key={g.id}
-                    type="button"
-                    className={`guide-option-btn ${g.id === activeGuide.id ? 'is-active' : ''}`}
-                    onClick={() => setActiveGuideId(g.id)}
+            <div className="guide-cards-grid">
+              {BUYER_HELPERS.map((item, idx) => {
+                const targetProduct = PRODUCTS.find((p) => p.id === item.productId)!;
+                return (
+                  <motion.div
+                    key={item.id}
+                    className="guide-card"
+                    initial={{ opacity: 0, y: 24 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, amount: 0.2 }}
+                    transition={{ duration: 0.45, delay: idx * 0.08 }}
+                    whileHover={{ y: -5 }}
                   >
-                    <strong>{g.title}</strong>
-                    <span>{g.subtitle}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="pairing-right">
-              <div className="guide-result-card">
-                <div className="guide-specs-strip">
-                  <div>
-                    <span>COIL / DRAW</span>
-                    <strong>{activeGuide.recommendedResistance}</strong>
-                  </div>
-                  <div>
-                    <span>POWER</span>
-                    <strong>{activeGuide.recommendedWattage}</strong>
-                  </div>
-                  <div>
-                    <span>NICOTINE</span>
-                    <strong>{activeGuide.recommendedNicotine}</strong>
-                  </div>
-                </div>
-
-                <p className="guide-rationale">{activeGuide.rationale}</p>
-
-                <div className="guide-rec-list">
-                  {guideProducts.map((prod) => (
-                    <div key={prod.id} className="guide-rec-row">
-                      <div>
-                        <span className="guide-rec-brand">{prod.brand}</span>
-                        <strong>{prod.name}</strong>
-                        <span className="guide-rec-price">${prod.price.toFixed(2)}</span>
-                      </div>
-                      <div className="guide-rec-actions">
-                        <button
-                          type="button"
-                          className="hud-btn"
-                          onClick={() =>
-                            setModalTarget({
-                              product: prod,
-                              finish: prod.finishes[0],
-                              exploded: false,
-                            })
-                          }
-                        >
-                          3D View
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-copper-sm"
-                          onClick={() => addToCart(prod, prod.finishes[0])}
-                        >
-                          Add
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                    <h3>{item.title}</h3>
+                    <p className="guide-card-desc">{item.desc}</p>
+                    <div className="guide-card-tip">{item.suggestion}</div>
+                    <button
+                      type="button"
+                      className="guide-open-btn"
+                      onClick={() =>
+                        setModalTarget({
+                          product: targetProduct,
+                          variant: targetProduct.variants[0],
+                        })
+                      }
+                    >
+                      مشاهده دستگاه پیشنهادی
+                    </button>
+                  </motion.div>
+                );
+              })}
             </div>
           </div>
         </section>
       </main>
 
-      {/* AUTHENTIC STOREFRONT FOOTER + NICOTINE WARNING */}
-      <footer className="store-footer">
+      {/* SIMPLE PERSIAN FOOTER */}
+      <footer className="site-footer">
         <div className="container">
-          <div className="fda-warning-banner">
-            <strong>WARNING:</strong> Products sold by ASH &amp; COIL contain nicotine. Nicotine is an
-            addictive chemical. Must be 21+ with valid government-issued photo ID upon delivery or pickup.
+          <div className="footer-warning">
+            هشدار: محصولات حاوی نیکوتین اعتیادآور هستند و فروش آن‌ها به افراد زیر ۱۸ سال ممنوع است.
           </div>
 
-          <div className="footer-cols">
-            <div className="footer-brand-col">
-              <div className="brand-mark">
-                <span className="brand-square">A&amp;C</span>
-                <div className="brand-copy">
-                  <strong>ASH &amp; COIL</strong>
-                  <span>TOBACCO · PODS · VAPOR</span>
-                </div>
-              </div>
-              <p>
-                Authorized distributor of tobacco packs, refillable pod kits, sub-ohm regulated mods,
-                and lab-tested e-liquids with interactive 3D pre-purchase inspection.
-              </p>
+          <div className="footer-row">
+            <div className="footer-brand">
+              <strong>اسموک کلاب</strong>
+              <span>عرضه مستقیم ویپ، پاد سیستم، سالت نیکوتین و اکسسوری با اسکرچ‌کد معتبر</span>
             </div>
 
-            <div className="footer-info-col">
-              <h4>Shop Departments</h4>
-              <a href="#catalog" onClick={() => setActiveCategory('cigarettes')}>
-                Cigarettes &amp; Hard Packs
-              </a>
-              <a href="#catalog" onClick={() => setActiveCategory('pods')}>
-                Refillable Pod Systems
-              </a>
-              <a href="#catalog" onClick={() => setActiveCategory('vapes')}>
-                Sub-Ohm Box Mods
-              </a>
-              <a href="#catalog" onClick={() => setActiveCategory('disposables')}>
-                Smart Disposables
-              </a>
-            </div>
-
-            <div className="footer-info-col">
-              <h4>Storefront &amp; Support</h4>
-              <span className="footer-meta-line">
-                <MapPin size={14} /> 418 Market St, Suite 102 · Open 9AM – 10PM
+            <div className="footer-contacts">
+              <span>
+                <MapPin size={15} /> تهران، خیابان ولیعصر، پاساژ تخصصی دخانیات — همه‌روزه ۱۰ الی ۲۲
               </span>
-              <span className="footer-meta-line">
-                <Phone size={14} /> (555) 014-8820 · Trade &amp; Wholesale
-              </span>
-              <span className="footer-meta-line">
-                <ShieldCheck size={14} /> Batch QR Authenticity Guaranteed
+              <span>
+                <Phone size={15} /> ۰۲۱-۸۸۴۵۹۱۲۰ · پشتیبانی واتساپ و تلگرام
               </span>
             </div>
-          </div>
-
-          <div className="footer-bottom-bar">
-            <span>© {new Date().getFullYear()} ASH &amp; COIL Smoke Shop. UI Showcase Preview.</span>
-            <span>Interactive 3D Models rendered client-side via WebGL</span>
           </div>
         </div>
       </footer>
 
-      {modalTarget && (
-        <Product3DModal
-          product={modalTarget.product}
-          initialFinish={modalTarget.finish}
-          initialExploded={modalTarget.exploded}
-          onClose={() => setModalTarget(null)}
-          onAddToCart={addToCart}
-        />
-      )}
+      <ProductModal
+        product={modalTarget?.product ?? null}
+        initialVariant={modalTarget?.variant ?? null}
+        onClose={() => setModalTarget(null)}
+        onAddToCart={addToCart}
+      />
 
       <CartDrawer
         open={cartOpen}
         items={cart}
         onClose={() => setCartOpen(false)}
         onUpdateQty={updateCartQty}
-        onRemove={removeFromCart}
+        onRemove={removeCartItem}
       />
 
-      {toastMsg && (
-        <div className="toast-pill" role="status">
-          <Check size={15} />
-          {toastMsg}
-        </div>
-      )}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            className="toast-banner"
+            initial={{ opacity: 0, y: 24, scale: 0.92 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.94 }}
+            role="status"
+          >
+            <Check size={16} />
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import { ShieldAlert } from 'lucide-react';
 
 interface AgeGateModalProps {
@@ -6,31 +7,44 @@ interface AgeGateModalProps {
 
 export function AgeGateModal({ onConfirm }: AgeGateModalProps) {
   return (
-    <div className="agegate-backdrop" role="dialog" aria-modal="true" aria-labelledby="agegate-title">
-      <div className="agegate-card">
-        <div className="agegate-badge">
+    <motion.div
+      className="age-overlay"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="age-gate-heading"
+    >
+      <motion.div
+        className="age-card"
+        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 300, damping: 24 }}
+      >
+        <div className="age-pill">
           <ShieldAlert size={16} />
-          21+ ADULT AGE VERIFICATION
+          تایید سن قانونی (+۱۸)
         </div>
-        <h2 id="agegate-title">Confirm You Are 21 Years or Older</h2>
+        <h2 id="age-gate-heading">ورود مخصوص افراد بالای ۱۸ سال</h2>
         <p>
-          ASH &amp; COIL supplies adult tobacco products, refillable pod systems, and nicotine e-liquids.
-          By entering this storefront, you certify that you meet the legal smoking age in your jurisdiction.
+          فروشگاه تخصصی اسموک کلاب عرضه‌کننده دستگاه‌های ویپ، پاد سیستم، سالت نیکوتین و محصولات
+          دخانی است. با ورود به سایت تایید می‌کنید که حداقل ۱۸ سال سن دارید.
         </p>
 
-        <div className="agegate-warning-box">
-          <strong>WARNING:</strong> Products sold on this site contain nicotine. Nicotine is an addictive chemical.
+        <div className="age-warn-box">
+          هشدار: محصولات نیکوتین‌دار اعتیادآور هستند و فروش به افراد زیر ۱۸ سال ممنوع است.
         </div>
 
-        <div className="agegate-actions">
-          <button type="button" className="btn-primary-full" onClick={onConfirm}>
-            I Am 21+ — Enter Smoke Shop
-          </button>
-          <a href="https://www.google.com" className="agegate-exit-link">
-            Exit Site (Under 21)
-          </a>
-        </div>
-      </div>
-    </div>
+        <motion.button
+          type="button"
+          className="modal-buy-btn"
+          whileHover={{ scale: 1.02 }}
+          whileTap={{ scale: 0.97 }}
+          onClick={onConfirm}
+        >
+          بله، بالای ۱۸ سال هستم — ورود به فروشگاه
+        </motion.button>
+      </motion.div>
+    </motion.div>
   );
 }
